@@ -1,0 +1,8 @@
+# Ablation: spectral descriptor only, no raw-pixel conv stem.
+# Tests how much is left once the hand-derived physics features are all the
+# model gets -- and, read the other way, what the pixels add on top of them.
+_base_: ../default.yaml
+features:
+  use_pixel_branch: false
+experiment:
+  name: abl_no_pixels

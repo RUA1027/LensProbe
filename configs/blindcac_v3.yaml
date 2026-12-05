@@ -1,0 +1,51 @@
+# Config for the grown subset: 3,141 lenses, built by
+#
+#   python scripts/build_subset.py --source I:/BlindCAC --out D:/BlindCAC_v3 \
+#       --extend-from D:/BlindCAC_v2/subset_manifest.json --lenses 0 \
+#       --images-per-lens 16 --val-total 150 --test-total 300
+#   python scripts/pack_for_colab.py --root D:/BlindCAC_v3 --out D:/blindcac_v3.tar
+#
+# See report/LensProbe_Report.tex for what is in it and why.  Everything not listed here
+# inherits default.yaml; the notes below say why each entry differs.
+_base_: default.yaml
+
+data:
+  root: data/blindcac_v3
+  lens_dir: .
+  mixlib_dir: images/MixLib_32401l40i/hybrid
+  demotest_dir: __absent__
+  # The manifest carries the split, and with it the lenses of the v2 subset and the
+  # train/val/test membership they had there.  Held-out lenses of v2 stay held out.
+  manifest: subset_manifest.json
+  split_file: splits/blindcac_v3_split.json
+  sfr_layout: two_sided
+  num_workers: 4
+  # The extraction keeps 16 renders of a new lens but 40 (80 for ten of them) of a
+  # v2 lens.  Evaluation weighs every lens equally by taking at most 16 of each.
+  eval_images_per_lens: 16
+  # The cache is per DataLoader worker.  3,141 tables x 430 KB is 1.3 GB in EACH
+  # process; 512 entries is 0.2 GB.  Re-reading a table costs ~ms against ~30 ms to
+  # decode the photograph.
+  table_cache: 512
+
+loss:
+  # MEASURED on this release: the raw tables are exactly 180-degree periodic in
+  # azimuth (100/100 lenses), so every odd order is structurally zero and the
+  # MTF50 field carries energy only at multiples of 4.
+  asymmetry_orders: [4, 8]
+
+basis:
+  path: splits/blindcac_v3_basis.pt
+  rank_feat: 12
+  rank_table: 96
+  monotone_sfr: false
+
+train:
+  # 150 validation lenses: 1024 images is ~7 per lens, enough to rank checkpoints.
+  eval_images: 1024
+  # The ridge baseline must see enough images to be a fair yardstick; 20,000 is
+  # ~7 per training lens.  One pass over the images, no GPU training.
+  ridge_images: 20000
+
+experiment:
+  name: blindcac_v3

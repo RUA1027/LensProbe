@@ -1,0 +1,9 @@
+# Ablation: one patch per image instead of a set.
+# Isolates the value of aggregating weak per-patch evidence across the frame.
+_base_: ../default.yaml
+patch:
+  n_train: 1
+  n_eval: 1
+  n_strata: 1
+experiment:
+  name: abl_no_set

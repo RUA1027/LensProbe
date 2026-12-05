@@ -1,0 +1,11 @@
+metric,value,unit_or_scope
+training_lenses,2691,lenses
+test_lenses,300,lenses
+test_images,4800,simulated renders
+mtf50_mae,0.0151,cycles/pixel
+mae_reduction_vs_ridge,49.6,percent
+mae_reduction_ci_low,45.1,percent
+mae_reduction_ci_high,53.7,percent
+retrieval_top1,52.5,"percent, 300-lens gallery"
+retrieval_top5,82.3,"percent, 300-lens gallery"
+calibrated_one_sigma_coverage,0.67,fraction

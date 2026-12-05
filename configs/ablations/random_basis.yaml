@@ -1,0 +1,7 @@
+# Ablation: a random orthonormal output basis of the same rank.
+# Separates "low-rank output" from "the low-rank subspace that real lenses span".
+_base_: ../default.yaml
+basis:
+  random_basis: true
+experiment:
+  name: abl_random_basis

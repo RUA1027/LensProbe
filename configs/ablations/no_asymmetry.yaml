@@ -1,0 +1,9 @@
+# Ablation: drop the azimuthal-asymmetry loss.
+# Asymmetry is only a few percent of the azimuthal energy, so without this term
+# the model is free to collapse it toward the rotationally symmetric mean at
+# almost no cost to the table L1 -- which would be fatal for defect detection.
+_base_: ../default.yaml
+loss:
+  asymmetry: 0.0
+experiment:
+  name: abl_no_asymmetry

@@ -1,0 +1,40 @@
+# Config for the subset rebuilt by `scripts/build_subset.py`.
+#
+# Unlike the first extraction attempt, this one keeps every lens under its
+# ORIGINAL descriptive filename and ships `label/`, so the image -> lens pairing
+# is preserved by construction rather than by an invented numbering.
+#
+#   python scripts/build_subset.py --source H:/LensMind --out D:/BlindCAC_v2
+#   python -m lensprobe.cli verify --config configs/blindcac_v2.yaml
+_base_: default.yaml
+
+data:
+  root: data/blindcac_v2
+  lens_dir: .
+  mixlib_dir: images/MixLib_32401l40i/hybrid
+  demotest_dir: __absent__
+  # use the split written by scripts/build_subset.py, so the subset and the
+  # training runs agree on exactly one train/val/test partition
+  manifest: subset_manifest.json
+  split_file: splits/blindcac_v2_split.json
+  # measured on the released tensors: the SFR axis is two-sided, DC at index 31/32
+  sfr_layout: two_sided
+  num_workers: 4
+
+loss:
+  # MEASURED on this release: the raw tables are exactly 180-degree periodic in
+  # azimuth (100/100 lenses), so every odd order is structurally zero and the
+  # MTF50 field carries energy only at multiples of 4.  Scoring orders 1/2 would
+  # optimise a quantity that cannot exist here.
+  asymmetry_orders: [4, 8]
+
+basis:
+  path: splits/blindcac_v2_basis.pt
+  rank_feat: 12
+  rank_table: 96
+  # only ~44 % of real curves are fully monotone -- strong aberration produces
+  # genuine contrast reversal, so do NOT force monotonicity
+  monotone_sfr: false
+
+experiment:
+  name: blindcac_v2

@@ -1,0 +1,16 @@
+# Core -- everything the pipeline needs to train, evaluate and report.
+torch>=2.1
+numpy>=1.24
+pillow>=10.0
+pyyaml>=6.0
+matplotlib>=3.7
+
+# Logging (optional but on by default; set experiment.tensorboard=false to skip)
+tensorboard>=2.14
+
+# Tests
+pytest>=7.4
+
+# Optional -- adds the LPIPS column to the restoration arm when installed.
+# The run omits it silently if this is missing.
+# lpips>=0.1.4

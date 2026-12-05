@@ -1,0 +1,126 @@
+# LensProbe -- default configuration for the full OmniLens2 / AODLibpro release.
+#
+# Only the sections you want to change need to appear in a config file; anything
+# omitted falls back to the dataclass defaults in `lensprobe/config.py`, which
+# are documented inline there.  Ablations inherit from this file via `_base_`.
+#
+# Quick start once the download has finished:
+#   python -m lensprobe.cli verify  --config configs/default.yaml --set data.root=/path/to/data
+#   python -m lensprobe.cli probe   --config configs/default.yaml
+#   python -m lensprobe.cli basis   --config configs/default.yaml
+#   python -m lensprobe.cli train   --config configs/default.yaml
+#   python -m lensprobe.cli eval    --config configs/default.yaml --ckpt runs/lensprobe/best.pt
+
+data:
+  # Point this at the directory holding the unpacked archives.  Sub-paths are
+  # located by name, so partial or differently-nested extractions still work.
+  root: data
+  lens_dir: AODLibpro_lens
+  mixlib_dir: split_MixLib/MixLib_32401l40i/hybrid
+  demotest_dir: MixLib_demotest/hybrid
+
+  img_h: 1280
+  img_w: 1920
+
+  n_field: 64
+  n_angle: 48
+  n_feat: 67
+  n_sfr: 64
+  n_fwhm: 3
+
+  # Lens-level split. Held-out lenses are never seen in any form during training.
+  split_file: splits/lens_split.json
+  train_ratio: 0.85
+  val_ratio: 0.05
+  test_ratio: 0.10
+  split_seed: 42
+
+  # 0 = use all 40 renders per lens. Lower it for a fast first run.
+  images_per_lens: 0
+  num_workers: 8
+  pin_memory: true
+  table_cache: 4096
+
+patch:
+  size: 128
+  n_train: 24
+  n_eval: 48
+  n_strata: 6
+  min_gradient_quantile: 0.25
+  oversample: 3
+
+features:
+  n_rho: 24
+  n_theta: 8
+  use_chroma_ratio: true
+  normalise_anchor: true
+  anchor_bin: 1
+  use_pixel_branch: true
+  window: true
+
+basis:
+  path: splits/basis.pt
+  rank_feat: 12
+  rank_table: 96
+  fit_lenses: 0
+  monotone_sfr: false
+  clamp_sfr: false
+  trainable: false
+
+model:
+  dim: 192
+  patch_stem_dim: 96
+  n_layers: 4
+  n_heads: 4
+  n_field_queries: 8
+  coord_freqs: 6
+  heteroscedastic: true
+  embed_dim: 128
+
+loss:
+  table_l1: 1.0
+  nll: 0.1
+  mtf50: 0.2
+  asymmetry: 0.15
+  contrastive: 0.05
+  fwhm_weight: 1.0
+
+optim:
+  lr: 3.0e-4
+  weight_decay: 0.02
+  grad_clip: 1.0
+  warmup_iters: 1000
+  min_lr: 1.0e-6
+
+train:
+  iterations: 60000
+  batch_size: 8
+  eval_interval: 2000
+  save_interval: 5000
+  log_interval: 50
+  eval_images: 512
+  amp: true
+  amp_dtype: bfloat16
+  seed: 42
+  device: auto
+
+restore:
+  # 'none' | 'oracle' | 'pred' -- the three arms of the utility experiment.
+  condition: oracle
+  probe_ckpt: ''
+  width: 32
+  enc_blocks: [2, 2, 4]
+  middle_blocks: 6
+  dec_blocks: [2, 2, 2]
+  cond_channels: 8
+  crop: 256
+  batch_size: 8
+  iterations: 100000
+  lr: 2.0e-4
+  eval_interval: 5000
+  eval_images: 128
+
+experiment:
+  name: lensprobe
+  out_dir: runs
+  tensorboard: true

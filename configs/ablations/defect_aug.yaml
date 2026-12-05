@@ -1,0 +1,21 @@
+# Application variant: plant synthetic assembly defects during training.
+#
+# The released designs are all rotationally symmetric, so a model trained on them
+# alone never sees a decentred module -- and measurement shows it then shrinks
+# planted asymmetry by roughly 2x, leaving defect detection near chance for small
+# defects.  This turns the QC application back into an in-distribution problem.
+#
+# Kept separate from the headline config on purpose: the metrology numbers in the
+# main table are measured on the released data alone, without augmentation.
+#
+# MEASURED OUTCOME (synthetic fixture, 136 training lenses): this made planted-
+# defect detection WORSE -- AUC fell from 0.71/0.74 to 0.50/0.42 at 2 px/4 px --
+# while ordinary metrics barely moved.  See docs/RESULTS.md section 2.5 before
+# enabling it.  Do not turn this on expecting it to help.
+_base_: ../default.yaml
+patch:
+  defect_prob: 0.5
+  defect_amplitude: [0.5, 4.0]
+  defect_orders: [1, 2]
+experiment:
+  name: defect_aug

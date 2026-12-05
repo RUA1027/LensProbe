@@ -1,0 +1,8 @@
+# Ablation: remove the chromatic ratio, keep only the luminance spectrum.
+# Tests the claim that R/G/B seeing the same scene through different MTFs is the
+# strongest scene-independent aberration cue available in one RGB frame.
+_base_: ../default.yaml
+features:
+  use_chroma_ratio: false
+experiment:
+  name: abl_no_chroma

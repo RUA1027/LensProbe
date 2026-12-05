@@ -1,0 +1,30 @@
+# Application variant: make odd-order (decentre-like) defects representable.
+#
+# MEASURED on this release: the labels are exactly 180-degree periodic, so every
+# odd azimuthal order is identically zero in the training tables and therefore
+# absent from the span of a basis fitted on them.  0% of a planted order-1 defect
+# survives a round trip through the plain basis -- the QC application is
+# structurally impossible, not merely untrained.
+#
+# This config appends analytic cos/sin harmonic directions (orders 1 and 2) so
+# the estimator *can* express them, and plants defects during training so it has
+# a reason to.  Whether that yields usable detection is UNTESTED -- run
+# scripts/asymmetry_experiment.py after training and read the AUC before
+# claiming anything.
+_base_: ../blindcac_v2.yaml
+
+basis:
+  path: splits/blindcac_v2_basis_qc.pt
+  augment_orders: [1, 2]
+
+patch:
+  defect_prob: 0.5
+  defect_amplitude: [0.5, 4.0]
+  defect_orders: [1, 2]
+
+loss:
+  # with the harmonics available, scoring odd orders is meaningful again
+  asymmetry_orders: [1, 2, 4]
+
+experiment:
+  name: blindcac_v2_qc

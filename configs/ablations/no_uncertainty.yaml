@@ -1,0 +1,9 @@
+# Ablation: drop the heteroscedastic head and the NLL term.
+# Checks whether asking for calibrated error bars costs accuracy.
+_base_: ../default.yaml
+model:
+  heteroscedastic: false
+loss:
+  nll: 0.0
+experiment:
+  name: abl_no_uncertainty

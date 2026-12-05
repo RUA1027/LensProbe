@@ -1,0 +1,9 @@
+# Ablation: strip the (radius, azimuth) tag from each patch token.
+# The model still sees the same pixels; it just no longer knows which field
+# point they came from. Tests whether the polar coordinate is what lets a set of
+# patches address a spatially varying field.
+_base_: ../default.yaml
+model:
+  use_coords: false
+experiment:
+  name: abl_no_coords

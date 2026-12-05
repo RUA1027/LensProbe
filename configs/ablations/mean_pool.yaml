@@ -1,0 +1,7 @@
+# Ablation: replace the transformer with plain mean pooling over patch tokens.
+# Separates "aggregating many patches" from "reasoning jointly about them".
+_base_: ../default.yaml
+model:
+  n_layers: 0
+experiment:
+  name: abl_mean_pool

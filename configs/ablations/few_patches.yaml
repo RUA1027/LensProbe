@@ -1,0 +1,8 @@
+# Sensitivity study, not an ablation: how many patches does one measurement need?
+# Sweep patch.n_eval at test time from the same checkpoint to get the curve.
+_base_: ../default.yaml
+patch:
+  n_train: 8
+  n_eval: 8
+experiment:
+  name: abl_few_patches

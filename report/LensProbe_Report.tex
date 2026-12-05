@@ -1,0 +1,371 @@
+% LensProbe project report -- compile with XeLaTeX (latexmk -xelatex LensProbe_Report.tex)
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,left=2.3cm,right=2.3cm,top=2.5cm,bottom=2.4cm,headheight=14pt]{geometry}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{Times New Roman}
+\setmathfont{TeX Gyre Termes Math}
+\setmonofont{Consolas}[Scale=0.86]
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,array,multirow}
+\usepackage[table]{xcolor}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xspace}
+
+\captionsetup{font=small,labelfont=bf,labelsep=period,justification=justified}
+\captionsetup[table]{position=top,skip=4pt}
+\captionsetup[figure]{skip=5pt}
+\titleformat{\section}{\Large\normalfont}{\thesection}{0.7em}{}
+\titleformat{\subsection}{\large\normalfont}{\thesubsection}{0.7em}{}
+\titleformat{\subsubsection}{\normalsize\normalfont\itshape}{\thesubsubsection}{0.7em}{}
+\titlespacing*{\section}{0pt}{12pt}{6pt}
+\titlespacing*{\subsection}{0pt}{9pt}{4pt}
+\titlespacing*{\subsubsection}{0pt}{7pt}{3pt}
+\setlist{itemsep=2pt,topsep=3pt,leftmargin=1.6em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[R]{\small\itshape LensProbe Project Report \textbar\ Shuangyang Wu}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0pt}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\cpx}{\,cyc/px\xspace}
+
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries LensProbe: Single-Image Estimation of\\[2pt] Field-Varying Lens MTF}\par\vspace{5pt}
+{\large\itshape Recasting blind aberration estimation as a measurement: scene-cancelling cues,\\ a low-rank lens basis, calibrated error bars and an audited dataset}\par\vspace{8pt}
+\textbf{Shuangyang Wu}\quad Undergraduate Researcher, Zhejiang University\par
+Advisor: Prof. Kai-Wei Wang \quad\textbar\quad Project period: April 2025 -- March 2026\par
+{\small Project record, version 1.0, 24 October 2026}
+\end{center}
+\vspace{-4pt}
+\noindent\rule{\linewidth}{0.4pt}\par\vspace{-2pt}
+\noindent\textbf{Summary.} Blind computational aberration correction (CAC) already relies on a lens prior, but that prior is an internal latent judged only by the PSNR of the restored image. Nobody asks how far off it is in physical units. This project turns the question around and treats the lens prior as a \emph{measurement}: from one image of an unseen lens, estimate its modulation transfer function (MTF) at 64 radial fields $\times$ 48 azimuths, in cycles per pixel, with an error bar and against an explicit ceiling. Two ideas carry the method. The log ratio of the red and green (or blue and green) spectra cancels the scene exactly. And real lens tables are low-rank, so a basis fitted on training lenses turns 205{,}824 outputs into 96 coefficients. A 2.89\,M-parameter transformer reads a set of 48 polar-tagged patches. Before any real result, an audit of the public NTIRE~2026 BlindCAC release found four problems that would each have silently invalidated the work, including a first subset whose images were paired with the wrong lenses. On \textbf{300 held-out lenses} (4{,}800 rendered images; 2{,}691 training lenses) the final model reached an MTF50 error of \textbf{0.0151\cpx}, \textbf{49.6\,\%} below a validation-tuned ridge baseline (paired lens bootstrap +45.1 to +53.7\,\%; better on 290 of 300 lenses), identified the lens with \textbf{52.5\,\%} top-1 and \textbf{82.3\,\%} top-5 accuracy in a 300-lens gallery, and showed no detectable train--test gap (1.09$\times$, interval 0.93--1.27). The error bars were calibrated after training to a held-out 1$\sigma$ coverage of 0.67, but they only weakly rank which estimates are worse. All data are simulated renders; real-camera transfer is untested.
+\par\vspace{-2pt}\noindent\rule{\linewidth}{0.4pt}
+
+\section{Introduction}
+
+\subsection{From restoring images to measuring lenses}
+A camera lens blurs differently across the field: sharp near the centre, softer and often colour-dependent towards the corners. The standard description is the MTF, the contrast the lens transfers at each spatial frequency, and its summary MTF50, the frequency at which contrast drops to one half. Measuring it today needs a test chart, controlled lighting and usually a motorised stage (ISO 12233 slanted-edge methods~\cite{iso12233}, MTF benches, active-alignment stations in module production).
+
+Blind CAC methods take another route. OmniLens~\cite{omnilens} pre-trains a restorer on a large library of automatically designed lenses; OmniLens++~\cite{omnilenspp} compresses the point spread function into a latent code that guides a restoration network; the NTIRE~2026 BlindCAC baseline~\cite{blindcac} predicts a PSF map as an auxiliary head. Classical blind aberration correction estimates per-patch blur kernels and then deconvolves~\cite{eboli2022}. In all these cases the optical estimate is never checked as optics; its only report card is the quality of the restored image. My first stage of work on this line, a restoration network conditioned on a learned lens prior, had the same property, and I could not tell whether its prior was physically right. That led to the question this project answers.
+
+\subsection{Task and questions}
+\textbf{Blind lens MTF-field estimation.} Given one aberrated image from a lens never seen in training, with no lens description, chart or calibration, estimate the lens's descriptor table $T\in\mathbb{R}^{64\times48\times67}$ (64 radial fields, 48 azimuths, 67 descriptor values per position) together with a per-entry uncertainty. Success is measured in one unit an optical engineer reads: MTF50 mean absolute error in cycles per pixel on held-out lenses. The questions were:
+\begin{enumerate}[label=\textbf{Q\arabic*.}]
+\item Can a single image of an arbitrary scene constrain the MTF field at all, and with what accuracy?
+\item Does a network beat what a careful engineer would do without one (a well-fitted linear model)?
+\item Are the error bars trustworthy enough to call the output a measurement?
+\item Does the estimate generalise to new lenses, or does it memorise the training ones?
+\end{enumerate}
+An application, detecting decentred or tilted lens modules from one snapshot, was planned as well. The data audit in Section~\ref{sec:audit} showed it cannot be tested on this dataset.
+
+\section{Background}
+
+\subsection{Why the naive formulation fails}
+The observed spectrum is the scene spectrum times the MTF, so $\log|I_\mathrm{obs}(f)| = \log|I_\mathrm{scene}(f)| + \log\mathrm{MTF}(f)$. A smooth sky through a sharp lens and a textured wall through a poor one can look alike. Two closed-form fixes remove most of the scene dependence.
+
+\textbf{Anchor subtraction.} Subtracting the log-spectrum at a low reference frequency removes the scene's energy scale and the channel gain and keeps the shape of the roll-off. This relies on the $1/f^a$ statistics of natural images with a narrow spread of $a$, an assumption but a well-supported one.
+
+\textbf{Chromatic ratio.} R, G and B see the same scene through different MTFs, so
+\begin{equation}
+\log|I_R(f)| - \log|I_G(f)| = \log\mathrm{MTF}_R(f) - \log\mathrm{MTF}_G(f)
+\label{eq:ratio}
+\end{equation}
+holds exactly; the scene cancels without any statistical assumption. This is the strongest scene-independent aberration cue available from one RGB frame.
+
+\subsection{Data}
+The OmniLens++ lens library, released for the NTIRE~2026 BlindCAC challenge~\cite{omnilenspp,blindcac}, holds 3{,}240 automatically designed lenses with descriptor tables, of which 3{,}141 have rendered images (129{,}600 renders in total). Each render is a clean scene convolved with the lens's spatially varying PSF and stored as JPEG. Because the images were simulated through the very tables used as labels, there is no label noise, which makes the inverse problem well defined, and also means none of the results here say anything about real sensors. The library was released by Prof. Kai-Wei Wang's group, where I did this work.
+
+\section{Research trajectory}
+\label{sec:trajectory}
+The work went through seven stages (Table~\ref{tab:stages}). Several results reversed earlier ones, and two of the most useful findings were negative.
+
+\begin{table}[!ht]
+\centering\small
+\caption{Stages of the project. Each row records the question, what was observed and the decision it led to.}
+\label{tab:stages}
+\begin{tabularx}{\linewidth}{@{}p{2.1cm}X X X@{}}
+\toprule
+Stage & Question & Observation & Decision \\
+\midrule
+A. Restoration prototype & Does a learned lens prior help blind restoration? & Restoration quality could be measured, the prior itself could not; by my own assessment it was inspired by physics rather than constrained by it. & Make the prior the product and measure it in physical units. \\
+B. Method on a synthetic fixture & Are the cues and the output space sound? & Chromatic ratio stable to $\pm0.02$\,nats across scenes; MTF50 exact to $2.6\times10^{-5}$\cpx; polar mapping identical to the official baseline. & Build the full pipeline and its tests before touching real data. \\
+C. The fixture-scale scare & Does the network beat a linear model? & At 34 training lenses ridge won (0.0117 vs 0.0304\cpx). At 136 lenses the network won by 24.5\,\% but lost on azimuthal asymmetry. & Diagnose capacity vs data; add an asymmetry loss (asymmetry error $-20.5$\,\%). \\
+D. QC application & Can planted decentre defects be detected? & Detection near chance below 2\,px; defect augmentation made it worse. & Look for the cause in the data rather than the model. \\
+E. Data audit & Is the release what it claims to be? & SFR axis two-sided; spanned ZIP unreadable by \code{unzip}; first subset mispaired; tables exactly 180°-periodic. & Fix the loader; rebuild the subset; rule the QC application out on this dataset. \\
+F. v2: 500 lenses & First full run on real data & 34\,\% better than a properly fitted ridge; error bars 2.2$\times$ too narrow; train--test gap 2.78$\times$. & Post-hoc calibration; more lens diversity; pre-register the next readings. \\
+G. v3: 3{,}141 lenses & Does lens diversity close the gap? & 0.0151\cpx on 300 test lenses, 49.6\,\% better than ridge; gap 1.09$\times$; 27.5\,\% lower error on the same 50 lenses as v2. & Report; list the controlled experiments still owed. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{A--B: from a restoration prototype to a measurement task}
+The first stage was a restoration network conditioned on a learned lens prior, evaluated by PSNR, SSIM and LPIPS. Its code is not part of this repository and its numbers are not used in this report. What carried over was a dissatisfaction: whether the prior was right or wrong, the restoration score could hide it. I reformulated the task so that the prior is the output and its error is measured directly in cycles per pixel.
+
+Before using the real data I built a synthetic fixture that is physically consistent by construction (Gaussian PSFs with known widths, images blurred with exactly those PSFs) and used it to check the parts of the method that can be checked analytically. The chromatic ratio of Eq.~\eqref{eq:ratio} tracked the analytic value $2\cdot(-2\pi^2(\sigma_R^2-\sigma_G^2)f^2)$ and varied by only $\pm0.02$\,nats across four completely different scenes. It saturates above about 0.3\cpx, where the blurrier channel reaches the numerical floor; that is a real limit of the cue and is reported as such. The MTF50 computation matched the analytic Gaussian result to $2.6\times10^{-5}$\cpx, and the table-to-pixel polar mapping, a port of the official BlindCAC baseline, matched it element by element.
+
+\subsection{C: the fixture-scale scare}
+At the smallest fixture scale, 34 training lenses and 300 iterations, the classical ridge baseline beat the network (0.0117 against 0.0304\cpx). I did not explain this away. A diagnostic that reports error on seen and unseen lenses together, run on a larger fixture with 136 training lenses, showed both curves still falling: the network was learning but had not converged. With 6000 iterations it beat ridge by 24.5\,\% on MTF50 and identified lenses with R@1 0.51 against 0.29.
+
+It still lost on one metric, azimuthal asymmetry (0.00585 against 0.00489), and asymmetry was the signal the planned defect detection would depend on. Asymmetry carries only about 5\,\% of the azimuthal energy, so an L1 loss on the whole table barely notices if the network shrinks it towards the symmetric mean. I added an explicit loss on the low-order azimuthal Fourier amplitudes of the MTF50 field, after first checking that the bias of the differentiable MTF50 cancels in those amplitudes (residual 0.7\,\% of the signal). In an A/B run with everything else fixed, asymmetry error fell 20.5\,\%, enough to overtake ridge, while MTF50 error moved by 0.4\,\%.
+
+\subsection{D--E: a failed application and the audit that explained it}
+\label{sec:audit}
+The QC application planted a decentre-like defect of known size into held-out images (exact labels follow because MTFs multiply under cascaded blur) and tried to detect it. Detection was at chance below 2\,px, and the estimated asymmetry was about half the true one. Adding planted defects during training made it worse: the AUC fell to 0.42--0.50 and the estimate went flat. Two mechanisms looked plausible, a conflict with the contrastive loss and the fact that half of any added blur is rotationally symmetric. Neither was the cause. The cause was in the data, and finding it required auditing the release itself. The audit found four problems.
+
+\begin{enumerate}
+\item \textbf{The SFR axis is two-sided.} The 64 SFR samples are mirror-symmetric about index 31/32 (mirror error 0.0000 over 250 lenses), peaking at 0.9971 and falling to 0.19 at both ends. Read as one-sided, every curve would start at 0.19, already below 0.5, and every MTF50 would be meaningless. Folded, the curve runs from 0.9971 to 0.0852 and is non-increasing 93\,\% of the time. Tables are now folded at load, and a verification step checks the convention.
+\item \textbf{The four-volume archive cannot be read by \code{unzip}.} Info-ZIP read only the last volume and extracted some members while failing silently on others. I wrote a reader that treats the volumes as one stream and parses the Zip64 central directory (60/60 members byte-identical to a known-good extraction).
+\item \textbf{A lens cannot be identified from an image filename.} The prefix \code{0001-*} maps to 48 different lenses; the prefix is the scene, and the lens is recorded only in \code{label/<stem>.txt}. My first subset had been built on the filename assumption and was mispaired. The true tables for some of its images were not even in the subset. The loader now requires the label files, and the subset builder verifies the pairing end to end.
+\item \textbf{The tables are exactly 180°-periodic in azimuth} (maximum difference $6\times10^{-8}$ over 100 lenses). Every odd azimuthal order is therefore identically zero, and the only non-DC energy of the MTF50 field is at order 4 (1.5\,\%). A planted order-1 defect cannot be represented in the label at all; after a round trip through the fitted basis, 0.0\,\% of it survives, against 49\,\% at order 4. Detection at chance was the correct answer.
+\end{enumerate}
+
+Item~4 closed stage~D: the decentre/tilt application is not ``undemonstrated'' but untestable on this dataset. The asymmetry loss was moved to orders 4 and 8, since scoring orders 1 and 2 would optimise a quantity that is always zero. Figure~\ref{fig:audit} shows the library statistics measured on the rebuilt 500-lens subset.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.82\linewidth]{figures/audit_lenslib_stats.png}
+\caption{Audit of the 500-lens v2 subset. Top left: the 64 leading descriptor values per lens, mirror-symmetric about the centre (two-sided SFR). Top right: mean MTF50 from centre (0.164\cpx) to corner (0.121\cpx). Bottom left: azimuthal energy by Fourier order, non-zero only at orders 0 and 4. Bottom right: cumulative explained variance; 13 components give 95\,\% and 38 give 99\,\%.}
+\label{fig:audit}
+\end{figure}
+
+\subsection{F: the first full run, and a baseline that had been too weak}
+The first real run used 500 lenses (400/50/50 by lens, 20{,}400 images) and 60{,}000 steps. The network beat ridge, but my first ridge had been fitted on only 1600 images, fewer than its 3480 features, with a fixed penalty. Refitted on 8000 images with standardised features and a penalty chosen on validation data, ridge improved by 17\,\%, and the network's margin shrank from 45\,\% to 34\,\%. The weaker number is the honest one. Three more findings from this run shaped the next one:
+\begin{itemize}
+\item \textbf{Memorisation.} Validation error flattened after about 26{,}000 steps while the training loss kept falling by a third. A direct measurement on training lenses later confirmed it: the model left 2.78$\times$ more reducible error on test lenses than on training lenses (interval 2.00--3.83) and recognised its training lenses almost perfectly (R@1 0.973 against 0.652).
+\item \textbf{Over-confident error bars.} The 1$\sigma$ coverage was 0.36 instead of 0.68 and fell steadily during training as the network kept shrinking $\sigma$ on lenses it had memorised.
+\item \textbf{The output space was not the bottleneck.} The basis ceiling saturated at about 200 fitting lenses. More lenses would help the image-to-coefficient mapping, not the basis.
+\end{itemize}
+The release held six times more lenses than the 500 extracted so far, so the next step was v3: all 3{,}141 lenses with renders. Before training it, I wrote down how each outcome would be read, with thresholds fixed in advance (Section~\ref{sec:prereg}), so that the result could not choose its own interpretation.
+
+\section{Methods}
+\label{sec:method}
+
+\begin{figure}[!ht]
+\centering
+\begin{tikzpicture}[font=\small, >=Stealth,
+  b/.style={draw, rounded corners=2pt, align=center, minimum height=0.95cm, inner sep=3pt, fill=blue!6},
+  g/.style={draw, rounded corners=2pt, align=center, minimum height=0.95cm, inner sep=3pt, fill=green!9},
+  o/.style={draw, rounded corners=2pt, align=center, minimum height=0.95cm, inner sep=3pt, fill=orange!10}]
+\node[b, text width=2.1cm] (img) {one image\\ $1920\times1280$};
+\node[b, right=0.45cm of img, text width=2.6cm] (patch) {48 patches $128^2$\\ stratified in $(r,\varphi)$};
+\node[b, right=0.45cm of patch, text width=3.3cm] (tok) {per patch: anchored log-spectrum, R/G and B/G ratios, conv stem, Fourier$(r,\varphi)$};
+\node[g, right=0.45cm of tok, text width=2.6cm] (tf) {4-layer transformer\\ + 8 field queries};
+\node[o, below=0.8cm of tf, text width=2.6cm] (emb) {128-d embedding\\ (lens retrieval)};
+\node[o, below=0.8cm of tok, text width=3.3cm] (coef) {96 coefficients\\ + log-variance};
+\node[o, below=0.8cm of patch, text width=2.6cm] (table) {decode with fixed basis: $T$ and $\sigma$ per entry};
+\draw[->] (img) -- (patch); \draw[->] (patch) -- (tok); \draw[->] (tok) -- (tf); \draw[->] (tf) -- (emb);
+\draw[->] (tf.south west) -- (coef.north east); \draw[->] (coef) -- (table);
+\end{tikzpicture}
+\caption{The estimator. Evidence is local, so one image becomes a set of polar-tagged patches; a transformer pools them into coefficients of a basis fitted on training lenses, a log-variance that propagates to every table entry in closed form, and an embedding used for blind lens identification.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Patch sets}
+Figure~\ref{fig:arch} shows the estimator. Aberration belongs to a field point, but one patch of an ordinary scene barely constrains an MTF curve. Each image therefore becomes a set of 48 patches of $128\times128$ pixels, stratified over radius (aberration grows with field) and azimuth; within each (ring, sector) cell the most textured candidate wins, because flat content carries no MTF information. Scene noise then averages down over patches that share a field annulus, and the network never processes the full frame.
+
+\subsection{A low-rank output space with a ceiling}
+Regressing 205{,}824 numbers from one image is hopeless, and real lens tables are smooth in radius, nearly periodic in azimuth and monotone in frequency. A separable two-stage PCA, fitted on training lenses only, reduces the descriptor axis from 67 to 12 dimensions and then the $64\times48\times12$ table to 96 coefficients, about a 2000-fold reduction. Every decoded table lies in the span of real lenses. The round-trip error of held-out tables through the basis gives an explicit \emph{ceiling}, the best any basis-constrained estimator could achieve, and every result below is printed next to it so that a good number cannot be mistaken for a solved problem.
+
+\subsection{Network and objective}
+Each patch token combines the anchored log power spectrum binned in polar frequency, the R/G and B/G log ratios, a small convolutional stem on raw pixels and a Fourier embedding of $(r,\varphi)$ with integer harmonics. A four-layer transformer pools the tokens with eight learned field queries, in the manner of set-pooling attention~\cite{lee2019set} (2.89\,M parameters). The heads output the basis coefficients, their log-variances and a 128-dimensional embedding. Because the decoder is linear, coefficient variance maps to a per-entry $\sigma$ in closed form; MTF50 uncertainty uses 32 Monte-Carlo draws. The loss combines five terms:
+\begin{itemize}
+\item L1 on the \emph{standardised} table, because raw MTF values lie in $[0,1]$ while the chromatic dimensions are larger, and unstandardised L1 would ignore the curves;
+\item a Gaussian negative log-likelihood on the coefficients~\cite{kendall2017}, the only term that trains the uncertainty;
+\item a differentiable MTF50 term, which weights the one number that appears on a datasheet;
+\item the azimuthal-asymmetry term (orders 4 and 8 after the audit);
+\item a supervised contrastive term over lens identity~\cite{khosla2020}, with a sampler that guarantees two images of the same lens in each batch.
+\end{itemize}
+
+\subsection{Baselines and protocol}
+\textbf{Baselines.} \emph{Predict-the-mean} is the floor. \emph{Ridge} is a closed-form least-squares map from field-binned spectral statistics (3480 features, standardised) to the basis coefficients, fitted on 20{,}000 training images, with its penalty chosen on validation data from nine values. It is roughly what an optical engineer would do without a network, and it is the baseline that matters: if a network cannot beat it, the network has not earned its parameters.
+
+\textbf{Splits.} Splits are by lens, never by image, and are tested for leakage. A guard refuses to evaluate a checkpoint with a basis fitted on a different set of lenses. Training draws a lens first and then one of its images, so lenses with 80 renders are not over-sampled against lenses with 16; evaluation caps the number of images per lens so that every lens counts once.
+
+\textbf{Statistics.} Model comparisons use a paired cluster bootstrap with the lens as the resampling unit (20{,}000 resamples), because the images of one lens share one target. Two summaries are reported: the pooled gain $1-\overline{A}/\overline{B}$, which is dominated by the lenses with the largest errors, and the typical-lens gain, the geometric mean of per-lens ratios. Simulations at 50 lenses showed the nominal 95\,\% intervals cover about 89--92\,\%, so they should be read as roughly 90\,\% intervals.
+
+\textbf{Uncertainty calibration.} A single scalar $T$ is fitted on validation data so that $T\sigma$ covers 68.3\,\% of the errors, and then checked on the test split. The 95.4\,\% half-width is fitted separately, because with heavy tails it is wider than twice the 68\,\% one. Calibration fixes scale only; the rank correlation between $\sigma$ and the actual error is reported separately because a scalar cannot change it.
+
+\textbf{Generalisation gap.} The same checkpoint is evaluated on training, validation and test lenses, each normalised by its own ceiling and mean baseline: $\text{remaining} = (\text{model} - \text{ceiling})/(\text{mean} - \text{ceiling})$, the share of reducible error not yet removed.
+
+\subsection{Pre-registered readings for v3}
+\label{sec:prereg}
+Before the v3 model existed, four experiments and their readings were fixed: (1) more lenses help if, on the same 50 test lenses as v2, the paired interval lies above zero and the pooled gain is at least 10\,\%; (2) the contrastive term is harmful if removing it lowers MTF50 error with an interval above zero; (3) the number of lenses is still the limit if consecutive points of a learning curve over $N\in\{400, 800, 1600, 2691\}$ differ with intervals above zero; (4) the new pipeline reproduces v2 if, restricted to 400 training lenses, its result differs from v2 by less than 10\,\% with an interval containing zero. Experiment 4 gates the others. Only experiment 1 has been run so far.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Main result (v3, 300 held-out lenses)}
+Training ran for 60{,}000 steps at batch size 8 on 2{,}691 training lenses (53{,}016 images) on a Colab GPU at 9.84\,it/s, about 1.7 hours; the checkpoint was chosen on 150 validation lenses (best at step 60{,}000, validation MTF50 error 0.01304\cpx). Table~\ref{tab:main} gives the test results and Figure~\ref{fig:curves} the training curves.
+
+\begin{table}[!ht]
+\centering\small
+\caption{Test split, 300 held-out lenses, 4{,}800 images. MTF50 values in cyc/px; field $\rho$ is the Spearman correlation of the centre-to-corner profile; R@1 is blind lens identification in a 300-lens gallery (chance 0.003).}
+\label{tab:main}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+Model & MTF50 & centre & corner & field $\rho$ & asym. & SFR & chroma & R@1 \\
+\midrule
+Basis ceiling & 0.00246 & 0.00165 & 0.00242 & 0.977 & 0.00096 & 0.00778 & 0.01121 & -- \\
+Predict the mean & 0.07419 & 0.08495 & 0.06735 & 0.364 & 0.00350 & 0.14630 & 0.08447 & 0.003 \\
+Ridge (tuned) & 0.02996 & 0.03210 & 0.03824 & 0.669 & 0.00321 & 0.06970 & 0.06178 & 0.131 \\
+\textbf{LensProbe} & \textbf{0.01509} & \textbf{0.01363} & \textbf{0.02444} & \textbf{0.822} & \textbf{0.00187} & \textbf{0.03285} & \textbf{0.03356} & \textbf{0.525} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=\linewidth]{figures/v3_training_curves.png}
+\caption{v3 training. Top: validation MTF50 error, field-profile $\rho$, SFR error and 1$\sigma$ coverage, with the ceiling (dashed) and the ridge and mean baselines (dotted). Bottom: training table L1, training NLL, validation recall@1 and throughput. Unlike v2, validation error was still decreasing at the end. Output of the archived training notebook.}
+\label{fig:curves}
+\end{figure}
+
+The relative MTF50 error was 9.2\,\%. The network was better than ridge on every metric, and the paired bootstrap (Figure~\ref{fig:boot}) puts every interval well above zero: MTF50 +49.6\,\% pooled [+45.1, +53.7] and +55.8\,\% for the typical lens [+53.4, +58.0], with 290 of 300 lenses improved (sign test $p = 1.4\times10^{-72}$). The corner gain was the smallest, +36.1\,\% [+31.1, +41.0], and the corner error was 1.79 times the centre error (Figure~\ref{fig:field}). The model is still 6.1 times above the ceiling.
+
+\begin{figure}[!ht]
+\centering
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{figures/v3_bootstrap_vs_ridge.png}\caption{gain over ridge, paired lens bootstrap}\label{fig:boot}\end{subfigure}\hfill
+\begin{subfigure}{0.49\linewidth}\includegraphics[width=\linewidth]{figures/v3_error_vs_field.png}\caption{MTF50 error against field position}\label{fig:field}\end{subfigure}
+\caption{v3 test results. (a) Error reduction against ridge for each metric, pooled (blue) and typical lens (orange), roughly 90\,\% intervals. (b) Error grows towards the corner for every model; the corner is where the network gains least.}
+\end{figure}
+
+Blind identification reached R@1 0.525, R@5 0.823 and R@10 0.896 with a median rank of 1, against 0.131 for ridge. The gallery size matters: the same model reached 0.820 in the 50-lens gallery used for v2.
+
+\subsection{Did lens diversity help? (pre-registered experiment 1)}
+On the same 50 test lenses that v2 was tested on, normalised by their own ceiling and mean, the remaining error fell from 0.264 to 0.186 and the MTF50 error from 0.02260 to 0.01639\cpx: a pooled gain of +27.5\,\% [+17.5, +36.9], +26.8\,\% for the typical lens, 38 of 50 lenses better ($p = 3.1\times10^{-4}$). By the pre-registered rule this counts as ``helps''. It is not a controlled comparison, though: code, basis and settings also changed between v2 and v3, and experiment 4, which would show whether the new pipeline reproduces v2 when restricted to 400 lenses, has not been run. The gain is therefore associated with the move to v3, not yet attributed to the number of lenses.
+
+\subsection{Generalisation gap}
+\begin{table}[!ht]
+\centering\small
+\caption{Same v3 checkpoint on training, validation and test lenses. ``Remaining'' is the share of reducible MTF50 error not removed; intervals are 95\,\% lens bootstrap.}
+\label{tab:gap}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+Split & lenses & ceiling & mean & model & remaining & interval & R@1 \\
+\midrule
+train (sampled) & 300 & 0.00253 & 0.07221 & 0.01383 & 0.162 & [0.148, 0.177] & 0.575 \\
+val & 150 & 0.00247 & 0.06691 & 0.01305 & 0.164 & [0.142, 0.191] & 0.630 \\
+test & 300 & 0.00246 & 0.07419 & 0.01509 & 0.176 & [0.155, 0.199] & 0.524 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Test lenses kept 1.09 times the remaining error of training lenses (interval 0.93--1.27), so no gap is detectable (Table~\ref{tab:gap}); in v2 the ratio was 2.78. The change came from both sides: the remaining error on test lenses fell from 0.264 to 0.176, while on training lenses it rose from 0.095 to 0.162, and recognition of training lenses fell from R@1 0.973 to 0.575. The v3 model memorises less. Its remaining error, about 17\,\% of the reducible error on any split, is therefore a limit of the method, not of overfitting. The corner is part of that limit: even on training lenses the corner error was about twice the centre error.
+
+\subsection{Error bars}
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.84\linewidth]{figures/v3_calibration.png}
+\caption{Coverage on the test split before and after calibration. Left: 68\,\% and 95\,\% bands; the 95\,\% band uses its own separately fitted scale. Right: 1$\sigma$ coverage by field third; the corner remains under-covered.}
+\label{fig:calib}
+\end{figure}
+
+The raw $\sigma$ covered 61.3\,\% of test errors at 1$\sigma$. One scalar fitted on validation lenses ($T = 1.146$; it was 2.226 for v2) brought the test coverage to 0.670 against the nominal 0.683. The 2$\sigma$ band, which was not fitted, covered only 0.908 instead of 0.954: the errors have heavier tails than a Gaussian. A separately fitted 95\,\% half-width of 2.73 raw $\sigma$ (2.38 calibrated $\sigma$) covered 0.943 of the test errors. By field third the 1$\sigma$ coverage was 0.741, 0.665 and 0.604 from centre to corner, so corners are under-covered (Figure~\ref{fig:calib}). The rank correlation between $\sigma$ and the actual error was 0.238. The error bars are right on average and nearly useless for deciding which individual estimate to trust.
+
+\subsection{What one image produces}
+Figure~\ref{fig:report} shows the deliverable for one held-out image: the estimated MTF50 profile across the field with 68\,\% and 95\,\% bands, the MTF50 map over field and azimuth, the azimuthal amplitudes, the MTF curves at three field positions and the chromatic signature, each overlaid with the truth because the lens is known. For this lens the estimated centre and corner MTF50 were 0.0796 and 0.0719\cpx against true values of 0.0763 and 0.0804.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.92\linewidth]{figures/v3_single_image_report.png}
+\caption{Single-image report for a held-out test lens (image \code{0001-2996}). Bands use the calibrated scale (68\,\%) and the separately fitted 95\,\% scale. Output of the archived test notebook.}
+\label{fig:report}
+\end{figure}
+
+\subsection{Order-4 defect detection: still negative}
+With order 1 ruled out, the defect experiment was repeated with planted order-4 defects, the only order the labels can carry. The AUC was 0.50, 0.54, 0.59 and 0.59 for amplitudes of 0.5 to 4\,px, and the estimated asymmetry stayed near its unperturbed level (0.020--0.024) while the planted truth grew from 0.035 to 0.257 (Figure~\ref{fig:defect}). This model was trained without defect augmentation, and a basis round trip keeps about half of an order-4 defect, so the basis alone does not explain the flat response. The cause is open.
+
+\begin{figure}[!ht]
+\centering
+\includegraphics[width=0.84\linewidth]{figures/v3_defect_order4.png}
+\caption{Planted order-4 defects on 32 test images. Left: detection AUC and true-positive rate at 5\,\% false positives. Right: the estimated asymmetry does not follow the planted one.}
+\label{fig:defect}
+\end{figure}
+
+\section{Analysis and discussion}
+
+\subsection{The data had to be audited before any model result meant anything}
+Each of the four audit findings would have produced numbers that looked normal. A one-sided reading of the SFR makes every MTF50 meaningless but still gives a loss that decreases. A partial extraction gives a dataset that loads. A mispaired subset trains, because the network learns to predict the average lens. And the defect experiment returned a clean, plausible failure that I spent effort explaining with model-side hypotheses before the labels showed it was arithmetic. The habit I took from this is to write checks on the data contract (axis convention, pairing, symmetry, archive integrity) into the loader and to run them before training, not after a surprising result.
+
+\subsection{A baseline is only useful if it is fitted properly}
+The first v2 comparison claimed a 45\,\% margin over a ridge model that had seen 10\,\% of the data with an untuned penalty. Fitting it properly cut the margin to 34\,\%. In v3 the ridge was fitted on 20{,}000 images with a validated penalty from the start. A weak baseline inflates the margin, and it also hides whether the network is needed at all, which was the question in stage C.
+
+\subsection{Calibration is a scale fix, not trust}
+Post-hoc calibration repaired the average coverage in both v2 and v3 and transferred from validation to test. It cannot repair the shape of the error distribution (heavy tails) or its dependence on field position, and it does not change how well $\sigma$ ranks errors (0.24). An instrument reading needs both: correct average coverage, and an error bar that is larger when the estimate is worse. LensProbe has the first and not the second.
+
+\subsection{Where the remaining error lives}
+With the train--test gap gone, the remaining error is a property of the method. Two observations point to where it sits: the corner, which is worse than the centre on training lenses as well, and the sharpest lenses, whose absolute errors are largest (in v2 the lens sharpness and the absolute error had a rank correlation of 0.77). JPEG compression of the renders also caps the recoverable high-frequency MTF, which matters most for sharp lenses.
+
+\section{Limitations and next steps}
+\begin{itemize}
+\item \textbf{Simulated images only.} Real sensors add noise, demosaicing and ISP sharpening, all of which affect the spectral cues. Transfer to real captures is untested; a small set of chart-plus-scene captures through known lenses would be the first test.
+\item \textbf{One run per configuration.} Run-to-run variation is unmeasured. Pre-registered experiment 4 is the nearest substitute and has not been run; neither have the contrastive ablation and the learning curve over the number of lenses.
+\item \textbf{Ablations and utility.} The seven ablations (chromatic cue, coordinates, set pooling, transformer, fitted basis, pixel branch, uncertainty head) are configured but not run. So is the falsification test: training one restoration network three times, conditioned on nothing, on the estimated table and on the true table, and measuring how much of the oracle's advantage the estimate recovers.
+\item \textbf{Defect detection.} Order-1 detection needs a library whose labels admit odd orders; order-4 detection failed for reasons not yet understood.
+\item \textbf{Uncertainty.} The per-entry $\sigma$ ranks errors poorly; ensembles or field-stratified calibration are the obvious next things to try.
+\end{itemize}
+
+\section{Conclusion}
+LensProbe defines blind lens MTF-field estimation as a measurement with physical units, a ceiling, baselines and error bars, and shows that it can be done from one simulated image: 0.0151\cpx MTF50 error on 300 unseen lenses, about half the error of a properly fitted linear model, with no detectable gap between training and new lenses. The path there included an audit that found four silent problems in a public dataset, a planned application that the data ruled out, and a baseline that first had to be made fair. What the project does not yet show is equally clear: real-camera performance, run-to-run variation, the controlled effect of more lenses, and error bars that tell good estimates from bad ones.
+
+\begin{thebibliography}{9}\small
+\setlength{\itemsep}{1pt}
+\bibitem{omnilenspp} X. Qian, Q. Jiang, Y. Gao, L. Sun, K. Yang, X. Wang, Z. Yi, W. Li, M.-H. Yang, L. Van Gool and K. Wang, ``Towards blind lens aberration correction via large LensLib pre-training and discrete degradation priors'' (OmniLens++), arXiv:2511.17126, 2025.
+\bibitem{omnilens} Q. Jiang, Y. Gao, S. Gao, Z. Yi, X. Qian, H. Shi, K. Yang, L. Sun, K. Wang and J. Bai, ``OmniLens: towards universal lens aberration correction via LensLib-to-specific domain adaptation,'' arXiv:2409.05809, 2024.
+\bibitem{blindcac} NTIRE 2026 Challenge on Blind Computational Aberration Correction, baseline code and data: \url{https://github.com/zju-jiangqi/BlindCAC}.
+\bibitem{iso12233} ISO 12233:2017, \emph{Photography -- Electronic still picture imaging -- Resolution and spatial frequency responses}.
+\bibitem{eboli2022} T. Eboli, J.-M. Morel and G. Facciolo, ``Fast two-step blind optical aberration correction,'' in \emph{Proc. ECCV}, 2022.
+\bibitem{lee2019set} J. Lee, Y. Lee, J. Kim, A. Kosiorek, S. Choi and Y. W. Teh, ``Set Transformer: a framework for attention-based permutation-invariant neural networks,'' in \emph{Proc. ICML}, 2019.
+\bibitem{kendall2017} A. Kendall and Y. Gal, ``What uncertainties do we need in Bayesian deep learning for computer vision?'' in \emph{Proc. NeurIPS}, 2017.
+\bibitem{khosla2020} P. Khosla et al., ``Supervised contrastive learning,'' in \emph{Proc. NeurIPS}, 2020.
+\end{thebibliography}
+
+\appendix
+\section{Role, sources and evidence status}
+\textbf{Role.} Undergraduate research in Prof. Kai-Wei Wang's group at Zhejiang University. The task definition, the data audit and loader fixes, the estimator, the baselines, the evaluation and calibration protocol and the experiments in this report are the work recorded here. The dataset, its descriptor format and the table-to-pixel polar indexing (ported from the official baseline and tested against it) are external. The scene-cancelling log ratio is a mathematical identity, and the transformer, PCA basis and heteroscedastic loss are standard components; the contribution is in how they are combined into a measurement with a ceiling, baselines and calibrated error bars.
+
+\textbf{Evidence status.}
+\begin{itemize}
+\item v3 numbers (Tables~\ref{tab:main} and \ref{tab:gap}, calibration, retrieval, defect test, Figures~\ref{fig:curves}--\ref{fig:defect}) come from the executed Colab notebooks in \code{notebooks/executed\_run5} and \code{executed\_run6}; the v3 report files, checkpoint and split were saved on Google Drive and are not in the local copy.
+\item v2 numbers come from the saved reports in \code{reports/} and can be recomputed offline.
+\item Fixture-scale numbers, the asymmetry A/B and the audit findings come from \code{docs/RESULTS.md} and the unit tests.
+\item The earlier restoration stage is described only qualitatively; its code and logs are not in this repository and none of its numbers are used.
+\item The executed v2 and v3 notebooks are dated 2--3 October 2026, after the project period in the header. The period follows the confirmed CV entry; this should be reconciled before the dates are used in other documents.
+\end{itemize}
+
+\textbf{Numbers to quote, and how.} MTF50 MAE 0.0151\cpx on 300 held-out lenses (simulated renders, one run); 49.6\,\% below a validation-tuned ridge (pooled; interval +45.1 to +53.7\,\%); 52.5\,\% top-1 and 82.3\,\% top-5 in a 300-lens gallery; 27.5\,\% lower error on the same 50 lenses as v2 (not a controlled experiment); normalised train--test gap 2.78$\times$ to 1.09$\times$; held-out 1$\sigma$ coverage 0.67 after post-hoc calibration. Avoid ``calibrated per-image uncertainty'', ``decentre detection'' and any statement about real cameras.
+
+\textbf{Verification for this report.} The test suite was re-run on 24 October 2026 on a Windows CPU: 332 tests in 11 files, all passed. It covers, among others, the chromatic-ratio and MTF50 checks against analytic results, the polar mapping against the official baseline code, split leakage, the basis and split guards, the bootstrap and calibration code, and the notebooks' configuration checks. Models were not retrained or re-evaluated.
+
+\section{Repository map}
+\begin{table}[!ht]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+Path & Content \\
+\midrule
+\code{lensprobe/features.py}, \code{polar.py} & spectral descriptors and chromatic ratio; table--pixel polar mapping \\
+\code{lensprobe/basis.py}, \code{models.py}, \code{losses.py} & low-rank basis and ceiling; estimator; objective \\
+\code{lensprobe/evaluate.py}, \code{bootstrap.py}, \code{calibration.py}, \code{gap.py} & metrics, paired lens bootstrap, $\sigma$ calibration, generalisation gap \\
+\code{lensprobe/spanzip.py}, \code{dataprobe.py} & multi-volume archive reader; data verification and library statistics \\
+\code{lensprobe/asymmetry.py}, \code{restorer.py} & planted defects with exact labels; restoration arms for the falsification test \\
+\code{configs/}, \code{configs/ablations/} & v2/v3 configurations and the seven ablations \\
+\code{notebooks/executed\_run1--6} & executed Colab notebooks (v2 runs 1--4, v3 runs 5--6) \\
+\code{docs/METHOD.md}, \code{RESULTS.md}, \code{DATA*.md} & rationale, results log with pre-registration, data contract \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}
