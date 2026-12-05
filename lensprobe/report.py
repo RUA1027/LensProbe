@@ -10,7 +10,7 @@ the lens that took it, in the vocabulary of an optical bench:
   recorded in the JSON -- on the released tables orders 1/2 are identically zero,
   so a verdict based on them would read "nominal" for every lens);
 * the per-channel chromatic signature (an opaque descriptor in arbitrary units,
-  not a PSF width -- see docs/DATA.md);
+  distinct from PSF width);
 * the estimated MTF curves at centre, mid-field and corner.
 
 Ground truth is overlaid whenever the lens is known, which turns the same code
@@ -108,7 +108,7 @@ def optical_summary(
     }
     if table.shape[-1] > n_sfr:
         # The trailing dims are an opaque per-channel chromatic descriptor, not a
-        # width in pixels (it even goes negative; see docs/DATA.md), so it is
+        # width in pixels (its values can be negative), so it is
         # reported in arbitrary units and never labelled "FWHM".
         chroma = table[..., n_sfr:]
         out["chroma_center_au"] = chroma[0].mean(dim=0).tolist()

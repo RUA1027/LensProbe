@@ -26,9 +26,8 @@ It reads directly from the released archives -- including the four-volume
 
 Growing an existing subset
 --------------------------
-Measured result (docs/RESULTS.md 3.4.3): the model fits its training lenses far
-better than unseen ones, so the lever is *how many lenses* it sees, not how
-many images per lens.  ``--extend-from`` adds every remaining lens while keeping
+The v2 estimator had lower error on training lenses than on unseen lenses.
+``--extend-from`` adds every remaining lens while keeping
 the earlier subset **exactly** -- same lenses, same images, same train/val/test
 membership -- so old and new numbers stay comparable:
 

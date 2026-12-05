@@ -413,7 +413,7 @@ image→lens 映射、以及 **SFR 轴是双边还是单边**
         code('''
 from lensprobe.dataprobe import verify_dataset
 report = verify_dataset(cfg, n_samples=64)
-assert report["ok"], "接口检查未通过 —— 逐条看上面的 FAIL，对照 docs/DATA.md 第 5 节"
+assert report["ok"], "接口检查未通过 —— 查看上面的 FAIL 项，检查数据路径和标签"
 print("\\n接口全部通过，可以继续。")
 '''),
         md("""
@@ -883,7 +883,7 @@ v3 的 test 是 300 个镜头，v2 的是 50 个 —— 绝对数字不能直接
         code('''
 from lensprobe import gap, bootstrap as bs
 
-# docs/RESULTS.md §3.4.3：v2 模型（400 个训练镜头）在这 50 个 test 镜头上的结果
+# v2 模型（400 个训练镜头）在这 50 个 test 镜头上的结果
 V2 = {"remaining": 0.264, "remaining_ci": (0.195, 0.354), "net": 0.02260, "ceiling": 0.00255,
       "mean_baseline": 0.07837, "recall@1": 0.652}
 
@@ -971,7 +971,7 @@ for kind, (m, ret) in rows.items():
 if "ridge" in rows and "lensprobe" in rows:
     a, b = rows["ridge"][0]["mtf50_mae"], rows["lensprobe"][0]["mtf50_mae"]
     print(f"\\n主模型相对 ridge: {100*(1-b/a):+.1f}%  ", end="")
-    print("→ 网络有价值" if b < a else "→ ⚠ 打不过经典基线，按 docs/METHOD.md §5.6 应当采用 ridge")
+    print("当前模型的误差较低" if b < a else "当前设置下 ridge 的误差较低或相同")
 '''),
         md("""
 ### 7b 置信区间：「好 34%」是运气吗？
@@ -1163,7 +1163,7 @@ display(Image(filename=s["figure"]))
 
 ⚠️ 本数据集的标签在方位上严格 180° 周期，**所有奇数阶恒为零**，
 所以只能植入 order 4。用 order 1（偏心）会得到 AUC≈0.5，
-原因是算术上不可能，与模型无关（见 `docs/RESULTS.md §0.4`）。
+原因是算术上不可能，与模型无关。
 """),
         code('''
 # 进程内跑，不调 scripts/…。Colab 的 cwd 或 Drive zip 缺脚本时，

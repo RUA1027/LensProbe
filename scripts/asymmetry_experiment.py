@@ -79,7 +79,7 @@ def main() -> int:
             "2 = tilt/astigmatism-like, 4 = the only non-DC order the released "
             "tables actually carry. Orders 1/2 are structurally zero in this "
             "release, so a basis fitted on it represents 0%% of them unless "
-            "basis.augment_orders is set -- see docs/RESULTS.md 0.4."
+            "basis.augment_orders is set."
         ),
     )
     parser.add_argument("--amplitudes", default="0.25,0.5,1.0,2.0,4.0",

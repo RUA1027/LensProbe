@@ -338,14 +338,13 @@ LensProbe defines blind lens MTF-field estimation as a measurement with physical
 
 \textbf{Evidence status.}
 \begin{itemize}
-\item v3 numbers (Tables~\ref{tab:main} and \ref{tab:gap}, calibration, retrieval, defect test, Figures~\ref{fig:curves}--\ref{fig:defect}) come from the executed Colab notebooks in \code{notebooks/executed\_run5} and \code{executed\_run6}; the v3 report files, checkpoint and split were saved on Google Drive and are not in the local copy.
-\item v2 numbers come from the saved reports in \code{reports/} and can be recomputed offline.
-\item Fixture-scale numbers, the asymmetry A/B and the audit findings come from \code{docs/RESULTS.md} and the unit tests.
+\item The executed v3 training and evaluation notebooks supplied Tables~\ref{tab:main} and \ref{tab:gap} and Figures~\ref{fig:curves}--\ref{fig:defect}. Re-evaluation requires the external dataset and trained checkpoint.
+\item The v2 measurements come from the original experiment reports.
+\item Fixture measurements, the asymmetry comparison and the dataset audit were recorded during development. The release includes the fixture and its checks.
 \item The earlier restoration stage is described only qualitatively; its code and logs are not in this repository and none of its numbers are used.
-\item The executed v2 and v3 notebooks are dated 2--3 October 2026, after the project period in the header. The period follows the confirmed CV entry; this should be reconciled before the dates are used in other documents.
+\item The recorded v2 and v3 notebook runs are dated 2--3 October 2026, later than the project period in the header.
 \end{itemize}
 
-\textbf{Numbers to quote, and how.} MTF50 MAE 0.0151\cpx on 300 held-out lenses (simulated renders, one run); 49.6\,\% below a validation-tuned ridge (pooled; interval +45.1 to +53.7\,\%); 52.5\,\% top-1 and 82.3\,\% top-5 in a 300-lens gallery; 27.5\,\% lower error on the same 50 lenses as v2 (not a controlled experiment); normalised train--test gap 2.78$\times$ to 1.09$\times$; held-out 1$\sigma$ coverage 0.67 after post-hoc calibration. Avoid ``calibrated per-image uncertainty'', ``decentre detection'' and any statement about real cameras.
 
 \textbf{Verification for this report.} The test suite was re-run on 24 October 2026 on a Windows CPU: 332 tests in 11 files, all passed. It covers, among others, the chromatic-ratio and MTF50 checks against analytic results, the polar mapping against the official baseline code, split leakage, the basis and split guards, the bootstrap and calibration code, and the notebooks' configuration checks. Models were not retrained or re-evaluated.
 
@@ -362,8 +361,8 @@ Path & Content \\
 \code{lensprobe/spanzip.py}, \code{dataprobe.py} & multi-volume archive reader; data verification and library statistics \\
 \code{lensprobe/asymmetry.py}, \code{restorer.py} & planted defects with exact labels; restoration arms for the falsification test \\
 \code{configs/}, \code{configs/ablations/} & v2/v3 configurations and the seven ablations \\
-\code{notebooks/executed\_run1--6} & executed Colab notebooks (v2 runs 1--4, v3 runs 5--6) \\
-\code{docs/METHOD.md}, \code{RESULTS.md}, \code{DATA*.md} & rationale, results log with pre-registration, data contract \\
+\code{notebooks/} & training and evaluation notebooks \\
+\code{results/final-test-summary.csv} & aggregate measurements from the held-out v3 evaluation \\
 \bottomrule
 \end{tabularx}
 \end{table}

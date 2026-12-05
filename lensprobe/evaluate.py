@@ -254,7 +254,7 @@ def print_summary(results: Dict[str, object]) -> None:
         ("asym_mae", "azimuthal asymmetry MAE"),
         ("sfr_mae", "SFR MAE"),
         # the three trailing table dims are an opaque chromatic descriptor on the
-        # released data, not a width in pixels (docs/DATA.md); the key keeps its
+        # released data, not a width in pixels; the key keeps its
         # historical name so saved reports stay readable.
         ("fwhm_mae_px", "chromatic descr. MAE"),
         ("coverage_1sigma", "coverage @1 sigma"),
